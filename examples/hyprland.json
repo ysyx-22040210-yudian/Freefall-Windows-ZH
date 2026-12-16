@@ -1,0 +1,18 @@
+{
+  "hyprland_bindings": true,
+  "context": "Use the listed shortcuts and actions when they match my request. Give new windows a moment to appear. Ask before closing a window.",
+  "actions": {
+    "os": {
+      "description": "Display this computer's OS and CPU architecture.",
+      "argv": ["uname", "-sm"]
+    },
+    "roll": {
+      "description": "Generate a random six-digit ticket.",
+      "argv": ["shuf", "-i", "100000-999999", "-n", "1"]
+    },
+    "workspace 10": {
+      "description": "Switch directly to Hyprland workspace 10.",
+      "argv": ["hyprctl", "dispatch", "workspace", "10"]
+    }
+  }
+}

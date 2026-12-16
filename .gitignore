@@ -1,0 +1,19 @@
+.direnv/
+.worktrees/
+.venv/
+result
+result-*
+
+/target/
+/.deps/
+*.jsonl
+.envrc.local
+.envrc.override
+
+# Android Gradle build artifacts
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties
+/android/*.jks
+/android/*.keystore

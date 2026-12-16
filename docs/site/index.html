@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Freefall — OpenAI Skydive for Linux, Windows and Android</title>
+  <meta name="description" content="Ask by voice or text and see the answer drawn over your apps. Watch Skydive mark a Python typo, try click-through ink in your browser and download Freefall, an unofficial open-source client.">
+  <link rel="canonical" href="https://colonelpanic8.github.io/freefall/">
+  <link rel="icon" type="image/svg+xml" href="mark.svg">
+  <link rel="stylesheet" href="site.css">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://colonelpanic8.github.io/freefall/">
+  <meta property="og:title" content="Freefall — OpenAI Skydive on Linux, Windows and Android">
+  <meta property="og:description" content="Watch Skydive spot a typo in a running app, then try the click-through overlay in your browser. Unofficial, open source and MIT licensed.">
+  <meta property="og:image" content="https://colonelpanic8.github.io/freefall/share.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Freefall brings OpenAI Skydive to Linux, Windows and Android. Skydive marks a typo in a Python script.">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Freefall",
+    "url": "https://colonelpanic8.github.io/freefall/",
+    "description": "Unofficial open-source client for OpenAI Skydive with voice input, click-through annotations and app control. Live sessions require Skydive access.",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": ["Linux", "Windows", "Android"],
+    "license": "https://github.com/colonelpanic8/freefall/blob/main/LICENSE",
+    "downloadUrl": "$release",
+    "screenshot": "https://colonelpanic8.github.io/freefall/code-overlay.webp"
+  }
+  </script>
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <header class="wrap">
+    <a href="./"><img width="132" height="34" src="wordmark.svg" alt="Freefall home"></a>
+    <nav aria-label="Main">
+      <a href="#download">Download</a>
+      <a href="#fdroid">F-Droid</a>
+      <a href="https://github.com/colonelpanic8/freefall">GitHub <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+  <main>
+    <section class="wrap hero" aria-labelledby="title">
+      <div>
+        <h1 id="title">Ask Skydive to<br><span class="ink">point it out.<svg viewBox="0 0 400 26" preserveAspectRatio="none" aria-hidden="true"><path d="M4 19 Q145 -1 384 10 Q398 12 392 14 Q319 13 279 22"/></svg></span></h1>
+        <p>Freefall brings <strong>OpenAI Skydive</strong> to <strong>Linux, Windows and Android</strong>. Ask by voice or text and see the answer drawn over the app you’re using.</p>
+        <div class="actions">
+          <a class="button" href="#download">Get Freefall <span aria-hidden="true">↓</span></a>
+          <a href="#try">Try the ink</a>
+        </div>
+        <p class="note">Unofficial · Open source · MIT license</p>
+      </div>
+      <figure id="demo">
+        <div class="screen">
+          <a id="play" href="https://drive.google.com/file/d/1FiATwdxupuv4Fn8aEjUQyT0tcK0aZ61n/view">
+            <img src="code-overlay.webp" width="1600" height="900" alt="Skydive boxes distnace in Mousepad and draws the corrected line beside a Python traceback.">
+            <span><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M3 1L15 8 3 15Z"/></svg> Watch the demo · $duration</span>
+          </a>
+$video
+        </div>
+        <figcaption>
+          Live on Hyprland at normal speed, with synthetic voice prompts.
+          <a href="https://www.youtube.com/shorts/pK75-wEBRNg">Linux and Android on YouTube · 18s <span aria-hidden="true">↗</span></a>
+        </figcaption>
+      </figure>
+    </section>
+
+    <section id="try" aria-labelledby="try-title">
+      <div class="wrap example">
+        <div>
+          <p class="label">Interactive example</p>
+          <h2 id="try-title">Click through the ink.</h2>
+          <p>In the recording, Skydive marks a typo without changing the file. Try it here. Click the boxed word and type <code>distance</code> to fix the calculation.</p>
+          <p class="note">This example runs in your browser. No sign-in, screen sharing or AI session.</p>
+        </div>
+        <div class="editor">
+          <div class="titlebar"><span>trail.py</span><button id="reset" type="button">Reset</button></div>
+          <div class="code">
+            <div>distance = <b>18</b></div>
+            <div>hours = <b>6</b></div>
+            <div class="line">speed = <span class="marked"><input id="word" aria-label="Variable name, replace the typo with distance" value="distnace" maxlength="8" size="8" spellcheck="false" autocomplete="off" autocapitalize="none"><svg aria-hidden="true" viewBox="0 0 112 42" preserveAspectRatio="none"><path d="M6 5 Q51 2 106 4 L109 37 Q70 36 4 39 L3 4 13 3"/></svg></span> / hours</div>
+            <div><em>print</em>(speed)</div>
+          </div>
+          <output for="word" id="result" aria-live="polite">NameError · Check the boxed variable.</output>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap downloads" id="download" aria-labelledby="get-title">
+      <div class="heading">
+        <h2 id="get-title">Get Freefall</h2>
+        <a href="$release">$version · Release notes <span aria-hidden="true">↗</span></a>
+      </div>
+      <p>Try the desktop overlay offline with <strong>Test overlay</strong> in the expanded control bar. Live sessions require an account with Skydive access, stream your screen to OpenAI, can control signed-in apps and use account quota. Close sensitive windows first.</p>
+      <div class="platforms">
+        <section>
+          <h3>Linux</h3>
+          <p>x86-64 · Wayland and X11</p>
+          <a class="button" href="$appimage">Get AppImage <span aria-hidden="true">↓</span></a>
+          <div class="links"><a href="$deb">DEB</a><a href="$rpm">RPM</a><a href="https://aur.archlinux.org/packages/freefall-bin">AUR</a><a href="https://github.com/colonelpanic8/freefall#install">Nix</a></div>
+        </section>
+        <section>
+          <h3>Windows</h3>
+          <p>x86-64 · Installer or portable</p>
+          <a class="button" href="$installer">Get installer <span aria-hidden="true">↓</span></a>
+          <div class="links"><a href="$portable">Portable ZIP</a><a href="https://github.com/colonelpanic8/freefall#install">Scoop</a></div>
+        </section>
+        <section>
+          <h3>Android</h3>
+          <p>On device · Shizuku or local Portal</p>
+          <a class="button" href="$apk">Get APK <span aria-hidden="true">↓</span></a>
+          <div class="links"><a href="#fdroid">F-Droid repository</a><a href="https://drive.google.com/file/d/1I0YKMxVEWUll_I3lxqzXhACfKHETfMcG/view">Watch demo</a></div>
+        </section>
+      </div>
+    </section>
+
+    <section class="wrap android" id="fdroid" aria-labelledby="android-title">
+      <figure>
+        <a href="https://www.youtube.com/shorts/pK75-wEBRNg" aria-label="Watch the Linux and Android demo on YouTube">
+          <img loading="lazy" src="android-overlay.webp" width="1200" height="971" alt="Skydive draws a parachute over a falling Android robot beside Freefall’s floating controls.">
+        </a>
+        <figcaption>Android is a trademark of Google LLC. The robot is adapted from Google’s work under <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>.</figcaption>
+      </figure>
+      <div>
+        <h2 id="android-title">Freefall for Android</h2>
+        <p>Ask Skydive to set a timer or draw over an app, right from your phone. Sign in with ChatGPT, authorize Shizuku or local Portal, and allow display over other apps.</p>
+        <p>Our self-hosted F-Droid repository serves the same signed APKs as GitHub Releases. It’s separate from the official F-Droid catalog.</p>
+        <a class="button" href="$add_url">Add repository to F-Droid <span aria-hidden="true">↗</span></a>
+        <details>
+          <summary>Manual setup and signing fingerprint</summary>
+          <p>Repository address</p><code>$repo_url</code>
+          <p>SHA-256 fingerprint</p><code>$fingerprint</code>
+        </details>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <img src="mark.svg" width="36" height="36" alt="Freefall">
+    <a href="https://github.com/colonelpanic8/freefall#quick-start">Quick start</a>
+    <a href="https://github.com/colonelpanic8/freefall#demos">More demos</a>
+    <a href="https://github.com/colonelpanic8/freefall/releases/download/v0.5.0/freefall-media-kit.zip">Media kit (ZIP)</a>
+    <a href="https://github.com/colonelpanic8/freefall/blob/main/docs/protocol.md">Protocol notes</a>
+    <a href="https://github.com/colonelpanic8/freefall/issues">Issues</a>
+  </footer>
+</body>
+</html>

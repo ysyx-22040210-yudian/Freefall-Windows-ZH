@@ -1,0 +1,2 @@
+* Added: Standalone on-device Android app (`android/`, `io.github.colonelpanic8.freefall`) with native Android WebRTC H.264/Opus streaming, ChatGPT device-code login, Shizuku `UserService` and Portal screen control, and a two-window Skydive overlay (click-through ink, callout cards, tap/swipe feedback, and draggable floating HUD pill with long-press Controls page).
+* ...see CHANGELOG.md for the rest.

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Verse — Writing desk</title>
+<style>
+* { box-sizing: border-box; }
+body { margin:0; background:#eeeae2; color:#23374a; font:15px "Inter",sans-serif; }
+header { height:70px; padding:0 22px; background:#fffdfa; display:flex; align-items:center; border-bottom:1px solid #d7d6d0; gap:18px; }
+strong { margin-right:auto; font:italic bold 28px Georgia,serif; letter-spacing:-1px; }
+strong::before { content:""; display:inline-block; background:#d45e49; width:15px; height:15px; border-radius:50%; margin-right:8px; }
+nav { display:flex; gap:3px; align-items:center; }
+button { border:0; border-radius:5px; font:inherit; padding:8px 10px; background:transparent; color:inherit; cursor:pointer; }
+button:hover { background:#e6e8e6; }
+button[aria-pressed="true"] { background:#243e4c; color:white; }
+#serif { font:18px Georgia,serif; }
+#mono { font-family:monospace; }
+main { margin:24px auto; width:min(710px,92%); height:calc(100vh - 118px); min-height:460px; background:#fffdf5; box-shadow:0 3px 16px #292d3912; position:relative; overflow:hidden; padding:7% 7% 0; }
+main[data-font="Sans"] { font-family:"Inter",sans-serif; }
+main[data-font="Serif"] { font-family:"Source Serif Pro","Georgia","Liberation Serif",serif; }
+main[data-font="Mono"] { font-family:"DejaVu Sans Mono",monospace; }
+main[data-align="Center"] { text-align:center; }
+svg { position:absolute; bottom:0; left:0; width:100%; height:44%; pointer-events:none; }
+input,textarea { position:relative; display:block; width:100%; border:0; background:transparent; color:inherit; text-align:inherit; font:inherit; z-index:1; padding:0; resize:none; outline:0; }
+input { font-size:46px; font-weight:600; letter-spacing:-1px; }
+input::placeholder,textarea::placeholder { color:#8c9694; font-weight:400; }
+input:focus,textarea:focus { outline:1px dashed #bcc6c5; outline-offset:8px; }
+hr { margin:21px 0; background:#d65b46; border:0; height:3px; width:40px; }
+main[data-align="Center"] hr { margin-left:auto; margin-right:auto; }
+textarea { font-size:23px; line-height:1.65; height:150px; }
+main[data-font="Serif"] textarea { font-size:25px; }
+</style>
+</head>
+<body>
+<header>
+<strong>Verse</strong>
+<nav aria-label="Font" data-setting="font"><button aria-pressed="true">Sans</button><button id="serif">Serif</button><button id="mono">Mono</button></nav>
+<nav aria-label="Alignment" data-setting="align"><button aria-pressed="true">Left</button><button>Center</button></nav>
+</header>
+<main data-font="Sans" data-align="Left">
+<input aria-label="Title" placeholder="Add a title" spellcheck="false" autocomplete="off">
+<hr>
+<textarea aria-label="Poem" placeholder="Write your poem…" spellcheck="false"></textarea>
+<svg viewBox="0 0 600 245" preserveAspectRatio="none" aria-hidden="true">
+<circle cx="438" cy="87" r="49" fill="#de5941"/>
+<path fill="#d6dfd9" d="M0 165L60 137 73 138 145 98 228 133 307 120 468 150 545 117 600 109V245H0Z"/>
+<path fill="#658490" d="M0 190Q94 169 176 121L246 72 264 56 288 55 305 70Q401 151 600 190V245H0Z"/>
+<path fill="#30556a" d="M63 190L158 138 210 104 266 61 241 111 258 104 216 155 295 102 264 161 293 150 233 192Z"/>
+<path fill="#fffdf5" d="M209 98L246 72 264 55 288 54 316 80 353 106 308 89 322 108 286 84 287 100 278 86 258 116 266 86 240 106 249 89 197 115Z"/>
+<path fill="#30556a" d="M0 178Q92 180 195 190L302 175Q370 192 414 164L473 144 532 152 600 139V245H0Z"/>
+<path fill="#acc6c3" d="M0 195H600V245H0Z"/>
+<path fill="#f6e4c8" d="M399 202H469L446 205H398ZM430 212H477L420 214ZM405 220H441L427 222H400Z"/>
+<path fill="#193747" d="M0 168L21 171 52 181 83 183 133 203 210 210 143 212 103 221 0 225ZM600 171L576 179 555 181 531 196 500 200 465 202 529 206 600 209ZM0 232L142 239 205 243 302 240 343 244 500 231 542 220 600 216V245H0Z"/>
+<g fill="none" stroke="#264757" stroke-width="2" stroke-linecap="round"><path d="M84 67q8 -3 15 2q3 -7 13 -9M121 50q5 -2 10 3q3 -5 9 -6M63 42q5 -2 9 2q3 -5 8 -6"/></g>
+</svg>
+</main>
+<script>
+const paper = document.querySelector('main');
+for (const group of document.querySelectorAll('nav')) {
+  group.onclick = event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    paper.dataset[group.dataset.setting] = button.textContent;
+    for (const sibling of group.children) sibling.setAttribute('aria-pressed', String(sibling === button));
+  };
+}
+</script>
+</body>
+</html>

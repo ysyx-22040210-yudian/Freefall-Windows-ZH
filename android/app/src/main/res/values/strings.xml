@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Freefall</string>
+    <string name="hud_reasoning_effort">REASONING EFFORT</string>
+    <string name="hud_next_session">from the next session</string>
+    <string name="hud_rest_as">Rest as</string>
+    <string name="hud_all_settings">All settings in Freefall</string>
+</resources>

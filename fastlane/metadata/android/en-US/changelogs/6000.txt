@@ -1,0 +1,2 @@
+* Added: Native Umbriel Wayland compositor support: peercred-verified `UMBRIEL_SOCKET` detection, `umbriel outputs --json` monitor discovery with `--monitors` support (`focused`, `all`, or output selector), `freefall-wayland` virtual pointer/keyboard input, `grim` capture, `wlr-layer-shell` click-through ink overlay, `umbriel focused-window --json` inspection, and workspace/`show_desktop` hotkeys.
+* ...see CHANGELOG.md for the rest.

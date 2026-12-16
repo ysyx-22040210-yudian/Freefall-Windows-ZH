@@ -1,0 +1,130 @@
+# Skydive protocol notes
+
+These notes describe what freefall has exercised against the undocumented service. The initial reference was the macOS Skydive client build `26.1213.1002518`. Treat payloads and capabilities as version-dependent.
+
+## Signaling
+
+The Rust controller reads the signed-in Codex account, posts JSON to `https://chatgpt.com/realtime/sd` with bearer authentication and the ChatGPT account ID, and passes the answer SDP to the peer. It does not follow redirects. `--probe` checks account access separately without signaling a session.
+
+Both transports share the same Rust command loop. The native worker reads length-prefixed JSON and JPEG on stdin and emits JSON lines on stdout. The optional Chrome page uses a loopback WebSocket for frames and events. Its connection ID allows one same-origin offer while the socket is active. A disconnect cancels pending signaling, releases held input and clears the overlay.
+
+An abbreviated offer for a voice-only question looks like this.
+
+```json
+{
+  "session": {
+    "type": "skydive",
+    "computer": {
+      "platform": "macos",
+      "command_extensions": ["hangup"],
+      "drawing": {"supported": ["ink", "annotations.clear"]},
+      "reasoning_effort": "low",
+      "timing": {
+        "sleep_mode": "relative",
+        "client_monotonic": true,
+        "client_action_freshness": true
+      }
+    },
+    "context": "You are controlling a Linux desktop. Answer questions with visible text1 ink."
+  },
+  "transport": {"type": "webrtc", "dcid": 0, "sdp": "<gathered offer>"}
+}
+```
+
+The platform selects the command vocabulary. The context describes the actual display dimensions, desktop shortcuts, and available ink tools. A question spoken through the microphone needs no `session.input`. An initial text prompt adds a user message with an `input_text` content item. The successful response contains `transport.sdp`. Wait for `session.created` before submitting further instructions.
+
+`--context` extends `session.context` independently of the initial user message. On Hyprland, the client automatically adds described Super shortcuts from the running Hyprland instance to that same field (disable with `--no-hyprland-bindings` or `"hyprland_bindings": false` in `session.json`). In a live test, a request to toggle a scratchpad elicited `hold cmd`, `hold option`, `press t`, `release` for the advertised Super+Alt+T binding.
+
+The 16 KiB budget applies only to the shortcut list and is set by Freefall. In one live session, Skydive used randomly assigned shortcuts from the beginning, middle and end of 16,454 bytes of additional context. The service's maximum context size and the priority of these instructions are unknown.
+
+## Media and command channel
+
+| Stream | Client behavior |
+| --- | --- |
+| Video | Send-only H.264 at 90 kHz, packetization mode 1. The native worker encodes with OpenH264. Chrome uses a canvas stream. |
+| Audio | Send/receive Opus negotiated as `opus/48000/2`. The Rust source sends 20 ms frames from mono PCM, an input WAV or silence. With both desktop inputs enabled (Linux or Windows) it also offers a send-only `system-audio` track. |
+| Commands | A pre-negotiated ordered SCTP channel with ID 0 and an empty label, matching `transport.dcid`. Messages are UTF-8 JSON. |
+
+In a live test the server answered `sendrecv` for the primary audio section and `inactive` for the second. In that case Freefall selects a single source per frame. It buffers 100 ms of microphone audio to preserve speech onset and holds microphone priority for 400 ms after the last positive detection. Detection runs locally on the microphone only.
+
+A remote audio track and `sendrecv` SDP do not establish that speech was sent. The live voice tests received ink responses with zero incoming audio packets. A local loopback test independently verifies decoding and playback. `--speak-labels` is optional local synthesis.
+
+With webrtc-rs 0.17.4 the service can deliver `session.created` before the worker has opened its pre-negotiated channel. The SCTP receive loop then creates the stream as an inbound channel and local open fails with a duplicate stream error. Both [`scripts/prepare-deps.sh`](../scripts/prepare-deps.sh) and the Nix flake prepare `.deps/webrtc-sctp` with [a small client-specific patch](../reserve-stream-zero.patch) that reserves stream zero before the reader starts and hands it to the first local open. This depends on freefall always negotiating that stream out of band. The regression test sends a message and waits for its SCTP acknowledgment before opening the local data channel.
+
+## Input and visual replies
+
+Every outbound event carries a unique `event_id` and a `type`. A mid-session typed request uses `input.text.append` with `text`, `source: "typed"` and a `submission_id`. The `input.accepted` event references the original event ID in `client_event_id`. It acknowledges submission only.
+
+When the client advertises drawing, `session.created` has returned `style_profile: "ink"`. The controller names the available tools in the session context. A response can arrive in several separate commands.
+
+```json
+[
+  {"type":"computer.ink","tool":"text1","points":["450,190"],"color":"blue","size":32,"text":"Saturn"},
+  {"type":"computer.ink","tool":"pen","points":["684,475","991,475","991,602","684,602","684,475"],"color":"cyan","size":6},
+  {"type":"computer.ink","tool":"eraser","points":["680,450","806,450"],"size":50}
+]
+```
+
+`computer.text` types into the focused app. `computer.ink` with `tool: "text1"` draws a reply at an image-pixel position. Consecutive lines can share a rounded card. Pen strokes can cover any part of a reply, and erasing a stroke through a card also clears the part of the card underneath. Labels attached to shapes are separate from erasable ink.
+
+The renderer uses cosmic-text and tiny-skia. On X11 the renderer aligns a click-through window with the same monitor used for capture. The X11 input region is empty and the bounding mask follows the drawn pixels. The Wayland window is also click-through. Reply cards render immediately by default; enabling `typewriter = true` in `config.toml` or `--typewriter` (overridable with `--no-typewriter`) animates `text1` replies progressively in logical text order on Wayland `wlr-layer-shell` overlays, while X11, GNOME Shell extension, Windows, sandbox, shapes, status banners, and capture-only `@ff` outputs remain immediate. The sandbox composites the same ink onto the next frame. Eraser strokes clear pixels in that layer only.
+
+On desktop overlays, `/overlay off` hides local ink without erasing it (skipping redraws until `/overlay on` restores accumulated drawings). `annotations.clear`, the terminal's `/clear` and the browser's **Clear Overlay** remove all ink. Disconnect also clears the status, restores overlay visibility, and releases held input.
+
+On the native Rust transport, stdout emits `[SKYDIVE TEXT]` for replies, `[SKYDIVE CLEAR]` when replies are erased or cleared or when a session resets, and a single `[DISCONNECTED]` line when the data channel or remote session closes.
+
+## Parent-directed sessions
+
+With `--planner`, Freefall omits `session.input` and describes the operator role in Skydive's `session.context`. The initial goal, subsequent typed messages and transient session notes go to the parent. General `--context` applies to both models. Freefall places the saved `[planner].instructions` (also accepted as `meta_prompt`) in the parent instructions on every turn. It never copies the meta prompt into the Skydive offer. The parent can convey relevant constraints in its own messages.
+
+After `session.created` and a typed goal, the controller samples a JPEG only after the transport accepts the frame. One request at a time goes to the unofficial `https://chatgpt.com/backend-api/codex/responses` endpoint with the signaling client's credentials and `store: false`. Each turn includes the goal, recent typed updates, current directive and message with receipt flags, working memory, recent observations and a fresh image. Freefall carries the previous function call and matching `function_call_output` into the next request, including encrypted reasoning when supplied. Only a complete stream with one validated function call can change the task.
+
+| Parent tool | Effect |
+| --- | --- |
+| `set_directive` | Send `[Planner] Directive: …` to replace the current objective. |
+| `message_skydive` | Send `[Planner] Message: …` to answer a question or request a report under the current directive. |
+| `wait_for_update` | Leave the active directive in place without sending a message. |
+| `ask_user` | Hold the operator and show the question locally. The next typed answer continues the same goal. |
+| `finish_task` | Hold the operator, show the outcome and retire the goal. The session stays connected. |
+
+The parent has no desktop or confirmation tool. Skydive receives ordinary `input.text.append` events with fresh IDs. The client opens the input gate only after `input.accepted.client_event_id` matches the active directive. The acknowledgment indicates receipt only. A batch keeps the directive ID it arrived under. Replacing a directive invalidates queued actions and commands that began streaming under the old directive, even if they become ready later. Release, stop, hangup, wait and confirmation cancellation remain available. This checks which directive is active. Skydive still interprets its contents and chooses the individual actions.
+
+Skydive can address the parent with `[To Planner]` in a status label or successful `text1` ink reply where drawing is available. Freefall separates these reports from ordinary labels and replies, associates them with the current directive and keeps the latest 16 of each history. It summarizes action types and outcomes without forwarding raw `computer.text` payloads, keys or coordinates. Reports are observations. They cannot change the goal, grant permissions or resolve a human confirmation.
+
+The local Planner pane shows a preview of the goal and latest typed update, the current directive and follow-up with receipt flags, and the four newest reports with their directive numbers. A receipt or new report refreshes the pane without triggering a separate model call. The view omits the meta prompt, working memory, tool history and transport IDs. Retiring the goal clears the exchange and leaves the outcome visible.
+
+Freefall measures the interval from the start of the last review. Changing `interval_seconds` (5–3600) or `review_on_report` reschedules the next review without interrupting a running call or revoking the directive. A shorter interval that has already elapsed makes the next shared frame eligible. When `review_on_report` is enabled, unread reports can advance that deadline to five seconds after the last review started. Reports arriving during a turn stay unread for the next turn, and a late report prevents stale completion. The local commands `/planner interval <seconds>` and `/planner reports on|off` only affect the current connection.
+
+A correction or note edit cancels the pending review, revokes any directive and requests an immediate review. Pausing, waiting for the user or encountering a planner error also revokes the directive. Freefall sends `[Planner] Hold` when retiring active work and releases held inputs locally. A safety block or failed confirmation ends the goal locally. A stale frame, changed display or disconnect invalidates pending output.
+
+## Command delivery
+
+`computer.commands` carries `batch_seq` and `updates`. Only execute updates whose `op` is `ready`. A `begin` or `delta` can arrive in a separate batch. The controller tracks command IDs per connection to avoid repeating actions. Return one result for each completed command, preserving the IDs and order. Timestamps are integer microseconds since the client's monotonic start.
+
+```json
+{
+  "event_id": "evt_example",
+  "type": "computer.command.results",
+  "results": [
+    {"command_id":"cmd_a","status":"succeeded","timestamp":2060000},
+    {"command_id":"cmd_b","status":"failed","code":"execution_failed","timestamp":2060320}
+  ],
+  "held_modifiers": []
+}
+```
+
+freefall logs failure details locally. The service rejected unsupported result fields in testing. The command loop waits for a fresh frame before allowing input and exits on repeated capture failure.
+
+- `computer.move` uses absolute or relative image coordinates. `computer.drag` can start a held button followed by moves and a release. Negative vertical scroll moves down in the tested apps.
+- On Android, a drag can span several command batches. freefall stores its starting point, tracks moves locally and submits a single ADB swipe on release. A scroll command also becomes a swipe. A stale frame or disconnect discards unfinished gestures.
+- `computer.hold`, `computer.press`, `computer.text` and `computer.release` handle keyboard actions. The Linux backend maps the `spotlight` hotkey to a launcher and the `cmd` modifier to Super, and the context reserves Ctrl for app shortcuts.
+- On Linux, `{"type":"computer.hold","character":"w"}` keeps the physical W key down across commands. Release it with `{"type":"computer.release","character":"w"}` or release all held inputs with `{"type":"computer.release"}`. Only modifiers appear in `held_modifiers`.
+- `computer.safety.started`, `computer.safety.finished` and `computer.label.updated` supply status information. `computer.hangup` is acknowledged before disconnecting.
+- `computer.confirm` requests human confirmation before proceeding and `computer.confirm.cancel` clears an in-flight prompt. In interactive frontends (`--bar`, `--interactive`, and Chrome `--ui`), Freefall shows an Allow / Deny prompt (and overlay warning status when available), returning `status: "succeeded"` only when explicitly approved and `status: "failed"` (`code: "execution_failed"`) on denial, cancellation, or timeout while keeping incoming channel events and video frames flowing. Non-interactive and headless runs fail closed immediately.
+- `--trace` records the start, negotiated directions, channel events, command results, audio statistics and shutdown. It can contain private text. Keep traces outside the checkout.
+
+## Local actions
+
+With a desktop overlay and [configured actions](../examples/hyprland.json), the client lists the available `@ff` phrases and descriptions in `session.context`. The wire protocol stays the same. For example, Skydive can send `{"type":"computer.text","text":"@ff roll"}`. Freefall looks up the exact name locally and runs the configured argument vector directly. Unknown names and extra arguments fail without typing into the focused app. The usual frame freshness, ready-state and command ID checks apply.
+
+The acknowledgment carries the usual success or failure status. Freefall logs the action name locally and draws non-empty stdout or errors directly into outgoing video frames as screen data without modifying the desktop overlay. A silent action, a non-action command other than wait or sleep, a clear, or a reset removes it. In a live test the model read a freshly generated six-digit ticket from the label and wrote the correct number with `text1`. No additional user message or tool extension was needed.

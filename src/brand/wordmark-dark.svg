@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 468 120" width="468" height="120" role="img" aria-label="Freefall">
+  <g transform="translate(4.16 6.66) scale(0.81)">
+    <path fill="#73B4FF" fill-rule="evenodd" d="M3 113 17 73H6L13 52H24C33 25 47 14 72 14Q55 27 47 52H63Q75 14 105 14H124L117 35H105Q92 35 87 52H111L104 73H80L74 90C70 102 60 111 42 113L56 73H40L34 90C30 102 20 111 3 113Z"/>
+    <circle fill="#FF873E" cx="96.5" cy="98.5" r="13.5"/>
+  </g>
+  <g transform="translate(128 20)"><g fill="#F7FAFF" fill-rule="evenodd">
+    <path transform="translate(0 0)" d="M9 77V36H1V23H9V20Q9 0 30 0H40L36 13H31Q24 13 24 20V23H37L33 36H24V77Z"/>
+    <path transform="translate(39 0)" d="M1 77V23H16V31Q20 22 33 22H36L32 37H29Q16 37 16 51V77Z"/>
+    <path transform="translate(73 0)" d="M54 54H16C17 62 22 66 30 66Q38 66 42 60L53 66Q46 78 29 78C11 78 1 67 1 50C1 34 12 22 28 22C45 22 55 34 54 54ZM16 44H40C39 37 35 34 28 34Q19 34 16 44Z"/>
+    <path transform="translate(131 0)" d="M54 54H16C17 62 22 66 30 66Q38 66 42 60L53 66Q46 78 29 78C11 78 1 67 1 50C1 34 12 22 28 22C45 22 55 34 54 54ZM16 44H40C39 37 35 34 28 34Q19 34 16 44Z"/>
+    <path transform="translate(188 0)" d="M9 77V36H1V23H9V20Q9 0 30 0H40L36 13H31Q24 13 24 20V23H37L33 36H24V77Z"/>
+    <path transform="translate(225 0)" d="M42 23H57V77H42V71Q36 78 26 78C11 78 1 66 1 50C1 34 11 22 26 22Q36 22 42 29ZM16 50C16 59 21 65 29 65C37 65 42 59 42 50C42 41 37 35 29 35C21 35 16 41 16 50Z"/>
+    <path transform="translate(289 0)" d="M2 77V1L17 1V77Z"/>
+    <path transform="translate(313 0)" d="M2 77V1L17 1V77Z"/>
+  </g></g>
+</svg>

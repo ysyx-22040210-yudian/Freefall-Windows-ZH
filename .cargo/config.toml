@@ -1,0 +1,14 @@
+# Statically link the MSVC C runtime on Windows so release executables do not
+# require the Microsoft Visual C++ Redistributable (VCRUNTIME140.dll / MSVCP140.dll).
+#
+# Verified across native dependencies:
+# - openh264-sys2, ring, psm, stacker: built via cc-rs, which reads
+#   CARGO_CFG_TARGET_FEATURE and passes -MT automatically.
+# - audiopus_sys: built via cmake-rs (which forwards -MT from cc-rs into
+#   CMAKE_C_FLAGS / CMAKE_C_FLAGS_<CONFIG>; Opus's CMakeLists.txt uses
+#   cmake_minimum_required(3.1) with CMAKE_POLICY_VERSION_MINIMUM=3.5, so
+#   CMP0091 stays OLD and Visual Studio / Ninja generators honor -MT).
+# - tract-linalg: pure x86_64 MASM via ml64.exe (no CRT reference).
+# - eframe/glow/glutin/winit/cpal/enigo/xcap: link only OS-bundled Win32 DLLs.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

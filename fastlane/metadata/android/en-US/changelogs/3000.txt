@@ -1,0 +1,1 @@
+* Added: XDG `config.toml` support, auto-saving desktop bar Settings menu, Niri support, X11 click-through ink overlay, and opt-in Linux system audio capture.

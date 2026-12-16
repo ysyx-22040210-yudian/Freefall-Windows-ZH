@@ -1,0 +1,3 @@
+* Added: X11 RandR display selection (`--list-displays`, `--monitors`), unified display geometry with fail-closed input guards and layout-change teardown, and click-through floating reply captions.
+* Added: Opt-in X11 bar pinning (Keep on top) and cross-platform Save bar defaults in Settings.
+* ...see CHANGELOG.md for the rest.

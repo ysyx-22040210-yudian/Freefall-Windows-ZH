@@ -1,0 +1,88 @@
+name: "freefall"
+arch: "amd64"
+platform: "linux"
+version: "${VERSION}"
+release: "1"
+section: "utils"
+priority: "optional"
+maintainer: "Ivan Malison <IvanMalison@gmail.com>"
+description: |
+  Native Rust Linux client for OpenAI Skydive
+  Streams H.264 video and Opus audio over WebRTC, supports GNOME/KDE Plasma
+  Wayland portals (ScreenCast + RemoteDesktop/libei), Hyprland, Sway, Niri, X11,
+  and Android, and renders click-through desktop ink overlays.
+homepage: "https://github.com/colonelpanic8/freefall"
+license: "MIT"
+
+contents:
+  - src: "dist/bin/freefall"
+    dst: "/usr/bin/freefall"
+    file_info:
+      mode: 0755
+  - src: "dist/bin/freefall-rtc"
+    dst: "/usr/bin/freefall-rtc"
+    file_info:
+      mode: 0755
+  - src: "dist/bin/freefall-wayland"
+    dst: "/usr/bin/freefall-wayland"
+    file_info:
+      mode: 0755
+  - src: "packaging/freefall.desktop"
+    dst: "/usr/share/applications/freefall.desktop"
+    file_info:
+      mode: 0644
+  - src: "packaging/freefall.svg"
+    dst: "/usr/share/icons/hicolor/scalable/apps/freefall.svg"
+    file_info:
+      mode: 0644
+  - src: "packaging/freefall.png"
+    dst: "/usr/share/icons/hicolor/256x256/apps/freefall.png"
+    file_info:
+      mode: 0644
+  - src: "packaging/io.github.colonelpanic8.freefall.appdata.xml"
+    dst: "/usr/share/metainfo/io.github.colonelpanic8.freefall.appdata.xml"
+    file_info:
+      mode: 0644
+  - src: "README.md"
+    dst: "/usr/share/doc/freefall/README.md"
+    file_info:
+      mode: 0644
+  - src: "LICENSE"
+    dst: "/usr/share/licenses/freefall/LICENSE"
+    file_info:
+      mode: 0644
+
+overrides:
+  deb:
+    depends:
+      - libpipewire-0.3-0t64 | libpipewire-0.3-0
+      - libopus0
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libgbm1
+      - libxcb1
+      - libxcb-xkb1
+      - libegl1
+      - libgl1
+      - libwayland-client0
+    recommends:
+      - pulseaudio-utils
+      - grim
+      - wtype
+      - espeak-ng
+  rpm:
+    depends:
+      - pipewire-libs
+      - opus
+      - libxkbcommon
+      - libxkbcommon-x11
+      - mesa-libgbm
+      - libxcb
+      - libglvnd-egl
+      - libglvnd-glx
+      - libwayland-client
+    recommends:
+      - pulseaudio-utils
+      - grim
+      - wtype
+      - espeak-ng

@@ -1,0 +1,608 @@
+//! Capture runs independently of the serial input queue, including during long drags.
+mod android;
+pub(crate) mod bindings;
+pub(crate) mod capture;
+mod keys;
+mod linux;
+#[cfg(target_os = "linux")]
+pub(crate) mod portal;
+#[cfg(any(windows, test))]
+pub(crate) mod win_capture;
+mod windows;
+#[cfg(target_os = "linux")]
+pub(crate) mod x11;
+#[cfg(target_os = "linux")]
+pub use x11::list as list_x11_displays;
+
+use std::{
+    sync::{Arc, RwLock},
+    time::Duration,
+};
+
+use anyhow::{Context, Result, bail};
+use serde_json::Value;
+use tokio::time::sleep;
+
+use crate::{
+    actions::Actions,
+    ink::{Tone, is_drawing},
+    options::{Mode, Options},
+    overlay::{OutputTarget, WinOverlayTarget},
+    protocol::Screen,
+    renderer::{Renderer, StatusKind},
+    sandbox,
+};
+use android::Android;
+pub use capture::{Capture, OutputTransform};
+use capture::{Compositor, Monitor, Source, current_compositor};
+use linux::Linux;
+use windows::Windows;
+
+/// Input device permissions granted by an XDG Desktop Portal RemoteDesktop session.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PortalGrants {
+    pub pointer: bool,
+    pub keyboard: bool,
+}
+
+impl PortalGrants {
+    pub(crate) const NONE: Self = Self {
+        pointer: false,
+        keyboard: false,
+    };
+
+    pub(crate) fn any(self) -> bool {
+        self.pointer || self.keyboard
+    }
+}
+
+enum Input {
+    Sandbox,
+    Linux(Box<Linux>),
+    Windows(Box<Windows>),
+    Android(Android),
+}
+
+pub struct Backend {
+    pub screen: Screen,
+    pub capture: Capture,
+    pub renderer: Option<Renderer>,
+    input: Input,
+    actions: Actions,
+    pub step: u8,
+}
+
+async fn open_linux_overlay(
+    monitor: &Monitor,
+    opts: &Options,
+    typewriter: bool,
+) -> Result<Option<Renderer>> {
+    #[cfg(target_os = "linux")]
+    if monitor.compositor == Compositor::X11 {
+        let desktop = monitor.x11.clone().context("Missing X11 layout")?;
+        return match Renderer::x11(desktop, opts).await {
+            Ok(renderer) => {
+                println!("[OVERLAY] X11 click-through overlay ready");
+                Ok(Some(renderer))
+            }
+            Err(e) if opts.demo => Err(e.context("X11 overlay failed")),
+            Err(e) => {
+                eprintln!("[OVERLAY] X11 unavailable: {e:#}");
+                Ok(None)
+            }
+        };
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = opts;
+    Ok(open_wayland_overlay(monitor, typewriter).await)
+}
+
+async fn open_wayland_overlay(monitor: &Monitor, typewriter: bool) -> Option<Renderer> {
+    if !monitor.compositor.is_wayland() {
+        return None;
+    }
+    if monitor.compositor == Compositor::GnomeWayland {
+        return match Renderer::gnome_dbus(monitor.screen, monitor.logical_rect).await {
+            Ok(renderer) => {
+                println!("[OVERLAY] GNOME Shell extension overlay ready");
+                Some(renderer)
+            }
+            Err(e) => {
+                eprintln!("[OVERLAY] Unavailable: {e:#}");
+                None
+            }
+        };
+    }
+    #[cfg(target_os = "linux")]
+    if !monitor.outputs.is_empty() {
+        return match Renderer::wayland_outputs(monitor.screen, monitor.views(), typewriter).await {
+            Ok(renderer) => {
+                println!(
+                    "[OVERLAY] Wayland layers ready on {} outputs",
+                    monitor.outputs.len()
+                );
+                Some(renderer)
+            }
+            Err(e) => {
+                eprintln!("[OVERLAY] Unavailable: {e:#}");
+                None
+            }
+        };
+    }
+    let target = if let Some(name) = &monitor.output {
+        Some(OutputTarget::Name(name.clone()))
+    } else {
+        monitor
+            .logical_rect
+            .map(|(x, y, width, height)| OutputTarget::Rect {
+                x,
+                y,
+                width,
+                height,
+            })
+    };
+    match Renderer::wayland(monitor.screen, target, typewriter).await {
+        Ok(renderer) => {
+            println!("[OVERLAY] Wayland layer ready");
+            Some(renderer)
+        }
+        Err(layer_err) => {
+            if let Ok(renderer) = Renderer::gnome_dbus(monitor.screen, monitor.logical_rect).await {
+                println!("[OVERLAY] GNOME Shell extension overlay ready");
+                return Some(renderer);
+            }
+            eprintln!("[OVERLAY] Unavailable: {layer_err:#}");
+            None
+        }
+    }
+}
+
+impl Backend {
+    pub async fn open(opts: &Options) -> Result<Self> {
+        let (mut screen, capture, renderer, input) = match opts.mode {
+            Mode::Sandbox => {
+                let renderer = Renderer::sandbox(opts.demo() || !opts.steer_on_step2.is_empty())?;
+                (
+                    sandbox::SCREEN,
+                    Capture::new(Source::Sandbox(renderer.clone())),
+                    Some(renderer),
+                    Input::Sandbox,
+                )
+            }
+            Mode::Linux => {
+                let compositor = current_compositor();
+                let monitors = opts.monitors();
+                if !monitors.is_primary_or_focused()
+                    && !matches!(
+                        compositor,
+                        Compositor::Hyprland | Compositor::Umbriel | Compositor::X11
+                    )
+                {
+                    eprintln!(
+                        "[LINUX] --monitors {monitors} requires X11, Hyprland, or Umbriel; sharing one monitor"
+                    );
+                }
+                #[cfg(target_os = "linux")]
+                let (monitor, portal_input) =
+                    if compositor.uses_portal() && !opts.print_context && !opts.demo {
+                        let opened = portal::open(opts.portal_input()).await?;
+                        let monitor = Monitor::from_portal(compositor, &opened);
+                        (monitor, opened.input)
+                    } else {
+                        (Monitor::detect_with(compositor, &monitors).await?, None)
+                    };
+                #[cfg(not(target_os = "linux"))]
+                let (monitor, portal_input) =
+                    (Monitor::detect_with(compositor, &monitors).await?, None);
+                let typewriter = opts.typewriter_enabled();
+                let renderer = if opts.overlay() {
+                    open_linux_overlay(&monitor, opts, typewriter).await?
+                } else {
+                    None
+                };
+                let screen = monitor.screen;
+                let (linux, capture) = Linux::new(monitor, portal_input, typewriter);
+                let input = Input::Linux(Box::new(linux));
+                (screen, capture, renderer, input)
+            }
+            Mode::Windows => {
+                let monitors = opts.monitors();
+                let monitor = Monitor::detect_windows_with(&monitors).await?;
+                let renderer = if opts.overlay() {
+                    let targets: Vec<WinOverlayTarget> = monitor
+                        .windows_overlay_targets()
+                        .into_iter()
+                        .map(|(device_name, rect, view)| WinOverlayTarget {
+                            device_name,
+                            rect,
+                            view,
+                        })
+                        .collect();
+                    let opened = if targets.len() >= 2 {
+                        Renderer::windows_outputs(monitor.screen, targets).await
+                    } else if let Some(target) = targets.into_iter().next() {
+                        Renderer::windows(monitor.screen, target).await
+                    } else {
+                        Err(anyhow::anyhow!("No Windows monitor available for overlay"))
+                    };
+                    match opened {
+                        Ok(renderer) => {
+                            if monitor.outputs.len() >= 2 {
+                                println!(
+                                    "[OVERLAY] Windows layered overlays ready on {} monitors",
+                                    monitor.outputs.len()
+                                );
+                            } else {
+                                println!("[OVERLAY] Windows layered overlay ready");
+                            }
+                            Some(renderer)
+                        }
+                        Err(e) => {
+                            eprintln!("[OVERLAY] Unavailable: {e:#}");
+                            None
+                        }
+                    }
+                } else {
+                    None
+                };
+                let capture = Capture::new(Source::Windows(monitor.clone()));
+                let screen = monitor.screen;
+                let input = Input::Windows(Box::new(Windows::new(monitor)));
+                (screen, capture, renderer, input)
+            }
+            Mode::Android => {
+                let dimensions = Arc::new(RwLock::new((0, 0)));
+                let screen = android::SCREEN;
+                let capture = Capture::new(Source::Android(screen, dimensions.clone()));
+                let input = Input::Android(Android::new(dimensions));
+                (screen, capture, None, input)
+            }
+        };
+        screen.ink = renderer.is_some();
+        // Windows font discovery can exceed the deadline for the first frame.
+        #[cfg(windows)]
+        if screen.ink && !opts.print_context {
+            tokio::task::spawn_blocking(crate::ink::prepare_fonts).await?;
+        }
+        Ok(Self {
+            screen,
+            capture,
+            renderer,
+            input,
+            actions: opts.actions.clone(),
+            step: 1,
+        })
+    }
+
+    pub(crate) fn check_input(&self) -> Result<()> {
+        if let Input::Linux(linux) = &self.input {
+            linux.check_input()?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn restore_display(&mut self) -> Result<()> {
+        self.check_input()?;
+        if let Input::Linux(linux) = &mut self.input {
+            linux.restore_display(&mut self.renderer).await?;
+        }
+        Ok(())
+    }
+
+    pub fn modifiers(&self) -> &[String] {
+        match &self.input {
+            Input::Linux(linux) => &linux.modifiers,
+            Input::Windows(windows) => &windows.modifiers,
+            _ => &[],
+        }
+    }
+
+    pub async fn status(&self, text: &str, tone: Tone) {
+        self.display_status(text, StatusKind::Message(tone)).await;
+    }
+
+    pub(crate) async fn display_status(&self, text: &str, kind: StatusKind) {
+        if let Some(renderer) = &self.renderer
+            && let Err(e) = renderer.display_status(text, kind).await
+        {
+            eprintln!("[OVERLAY] Status failed: {e:#}");
+        }
+    }
+
+    pub(crate) fn action_request<'a>(&self, cmd: &'a Value) -> Option<&'a str> {
+        (matches!(self.input, Input::Linux(_) | Input::Windows(_))
+            && cmd["type"].as_str() == Some("computer.text"))
+        .then(|| cmd["text"].as_str().and_then(|t| self.actions.request(t)))
+        .flatten()
+    }
+
+    #[cfg(all(test, unix))]
+    pub(crate) fn use_desktop_input_for_tests(&mut self) {
+        self.input = Input::Windows(Box::new(Windows::new(Monitor::default_for(
+            Compositor::Windows,
+        ))));
+    }
+
+    pub async fn execute(&mut self, cmd: &Value) -> Result<()> {
+        self.execute_command(cmd).await.map(|_| ())
+    }
+
+    pub(crate) async fn execute_command(&mut self, cmd: &Value) -> Result<bool> {
+        self.check_input()?;
+        let kind = cmd["type"].as_str().context("Missing command type")?;
+        if let Some(name) = self.action_request(cmd) {
+            let renderer = self
+                .renderer
+                .as_ref()
+                .context("Local actions require an overlay")?;
+            let revision = self.capture.clear_banner();
+            let result = if let Some(action) = self.actions.run(name) {
+                if let Input::Linux(linux) = &mut self.input {
+                    linux.prepare_action().await?;
+                }
+                let result = action.await;
+                if let Input::Linux(linux) = &mut self.input {
+                    linux.sync_niri_monitor(renderer).await?;
+                }
+                result
+            } else {
+                Err(anyhow::anyhow!("Unknown Freefall action"))
+            };
+            Actions::show_result(name, result, &self.capture, revision)?;
+            return Ok(false);
+        }
+        if !matches!(kind, "computer.wait" | "computer.sleep") && self.capture.has_banner() {
+            self.capture.clear_banner();
+        }
+        if is_drawing(kind) {
+            let applied = self
+                .renderer
+                .as_ref()
+                .context("Overlay unavailable")?
+                .apply(cmd)
+                .await?;
+            return Ok(applied.cleared);
+        }
+        match kind {
+            "computer.stop" | "computer.hangup" => return Ok(false),
+            "computer.wait" | "computer.sleep" => {
+                let seconds = cmd["duration"]
+                    .as_f64()
+                    .or_else(|| cmd["seconds"].as_f64())
+                    .unwrap_or_else(|| {
+                        cmd["ms"].as_f64().unwrap_or(if kind == "computer.sleep" {
+                            100.0
+                        } else {
+                            250.0
+                        }) / 1000.0
+                    });
+                sleep(Duration::from_secs_f64(seconds.clamp(0.0, 2.0))).await;
+                return Ok(false);
+            }
+            "computer.confirm" => {
+                let title = crate::session::confirm_title(cmd);
+                self.status(&format!("Confirm: {title}"), Tone::Warning)
+                    .await;
+                bail!("Human confirmation required");
+            }
+            "computer.confirm.cancel" => {
+                self.status("", Tone::Info).await;
+                return Ok(false);
+            }
+            _ => {}
+        }
+        match &mut self.input {
+            Input::Sandbox => {
+                self.step = self
+                    .renderer
+                    .as_ref()
+                    .context("Sandbox missing")?
+                    .apply(cmd)
+                    .await?
+                    .step
+            }
+            Input::Linux(linux) => linux.execute(kind, cmd).await?,
+            Input::Windows(windows) => windows.execute(kind, cmd).await?,
+            Input::Android(android) => android.execute(kind, cmd).await?,
+        }
+        Ok(false)
+    }
+
+    pub(crate) fn discard_pending_gesture(&mut self) {
+        if let Input::Android(device) = &mut self.input {
+            device.cancel_drag();
+        }
+    }
+
+    pub(crate) async fn release_inputs(&mut self) -> Result<()> {
+        match &mut self.input {
+            Input::Linux(linux) if linux.has_holds() => {
+                linux.execute("computer.release", &Value::Null).await?
+            }
+            Input::Windows(windows) => windows.execute("computer.release", &Value::Null).await?,
+            Input::Android(device) => device.cancel_drag(),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    pub async fn reset(&mut self) -> Result<()> {
+        self.capture.clear_banner();
+        self.discard_pending_gesture();
+        let input = match &mut self.input {
+            Input::Linux(linux) => linux.reset().await,
+            Input::Windows(windows) => {
+                windows.reset().await;
+                Ok(())
+            }
+            _ => Ok(()),
+        };
+        self.step = 1;
+        if let Some(renderer) = &self.renderer
+            && let Err(e) = renderer.reset().await
+        {
+            eprintln!("[OVERLAY] Reset failed: {e:#}");
+        }
+        input
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn manual_sandbox_starts_neutral_and_discards_previous_session_content() -> Result<()> {
+        let opts = Options::parse_from(["freefall", "--ui"]);
+        let mut desktop = Backend::open(&opts).await?;
+        let initial = desktop.capture.jpeg().await?;
+        desktop
+            .execute(&json!({"type":"computer.click","x":310,"y":360}))
+            .await?;
+        desktop
+            .execute(&json!({"type":"computer.text","text":"first connection"}))
+            .await?;
+        desktop.status("Old reply", Tone::Info).await;
+        assert!(desktop.capture.jpeg().await? != initial);
+        desktop.reset().await?;
+        assert_eq!(desktop.step, 1);
+        assert!(desktop.capture.jpeg().await? == initial);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn confirm_command_fails_and_ink_draws_on_sandbox() -> Result<()> {
+        let opts = Options::parse_from(["freefall"]);
+        let mut desktop = Backend::open(&opts).await?;
+        desktop
+            .execute(
+                &json!({"type":"computer.ink","tool":"text1","text":"Here","points":["100,100"]}),
+            )
+            .await?;
+        let frame = image::load_from_memory(&desktop.capture.jpeg().await?)?.to_rgb8();
+        assert!(frame.get_pixel(310, 330)[1] > 145);
+        assert!(frame.get_pixel(310, 330)[0] < 100);
+        assert!(
+            desktop
+                .execute(&json!({"type":"computer.confirm","title":"Continue?"}))
+                .await
+                .is_err()
+        );
+        desktop.reset().await?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn adb_enables_android_input_with_no_drawing() -> Result<()> {
+        let opts = Options::parse_from(["freefall", "--mode", "android"]);
+        let mut device = Backend::open(&opts).await?;
+        assert!(matches!(device.input, Input::Android(_)));
+        assert!(!device.screen.ink);
+        assert!(
+            device
+                .execute(&json!({"type":"computer.ink"}))
+                .await
+                .is_err()
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn linux_backends_construct_lazily_without_touching_host() -> Result<()> {
+        for compositor in [
+            capture::Compositor::X11,
+            capture::Compositor::GnomeWayland,
+            capture::Compositor::KdeWayland,
+            capture::Compositor::GenericWayland,
+        ] {
+            let monitor = Monitor::default_for(compositor);
+            let screen = monitor.screen;
+            let (linux, capture) = Linux::new(monitor, None, false);
+            let backend = Backend {
+                screen,
+                capture,
+                renderer: None,
+                input: Input::Linux(Box::new(linux)),
+                actions: Actions::default(),
+                step: 1,
+            };
+            assert!(backend.modifiers().is_empty());
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn reset_succeeds_when_overlay_channel_is_closed() -> Result<()> {
+        let monitor = Monitor::default_for(capture::Compositor::Niri);
+        let screen = monitor.screen;
+        let (linux, capture) = Linux::new(monitor, None, false);
+        let (renderer, requests) = Renderer::channel();
+        drop(requests);
+        assert!(renderer.is_closed());
+        let mut backend = Backend {
+            screen,
+            capture,
+            renderer: Some(renderer),
+            input: Input::Linux(Box::new(linux)),
+            actions: Actions::default(),
+            step: 3,
+        };
+        backend.reset().await?;
+        assert_eq!(backend.step, 1);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn view_only_portal_backend_supports_overlay_ink_and_reset() -> Result<()> {
+        for compositor in [
+            capture::Compositor::GnomeWayland,
+            capture::Compositor::KdeWayland,
+        ] {
+            let monitor = Monitor::default_for(compositor);
+            let screen = monitor.screen;
+            let (linux, capture) = Linux::new(monitor, None, false);
+            let renderer = Renderer::sandbox(false)?;
+            let initial = renderer.frame().await?;
+            let mut backend = Backend {
+                screen,
+                capture,
+                renderer: Some(renderer.clone()),
+                input: Input::Linux(Box::new(linux)),
+                actions: Actions::default(),
+                step: 1,
+            };
+
+            backend
+                .execute(&json!({
+                    "type": "computer.ink",
+                    "tool": "text1",
+                    "text": "View only",
+                    "points": ["100,100"]
+                }))
+                .await?;
+            assert!(renderer.frame().await? != initial);
+
+            backend
+                .execute(&json!({"type": "computer.wait", "ms": 0}))
+                .await?;
+            backend
+                .execute(&json!({"type": "computer.inspect"}))
+                .await?;
+
+            for cmd in [
+                json!({"type": "computer.click", "x": 100, "y": 100}),
+                json!({"type": "computer.text", "text": "blocked"}),
+                json!({"type": "computer.hotkey", "name": "spotlight"}),
+            ] {
+                let err = backend.execute(&cmd).await.unwrap_err();
+                assert!(err.to_string().contains("view-only"), "{cmd}: {err:#}");
+            }
+
+            backend.reset().await?;
+            assert!(renderer.frame().await? == initial);
+        }
+        Ok(())
+    }
+}

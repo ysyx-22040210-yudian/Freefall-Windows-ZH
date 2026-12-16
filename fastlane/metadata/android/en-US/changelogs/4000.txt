@@ -1,0 +1,5 @@
+* Added: Native cross-platform OAuth sign-in and in-bar Account status/sign-in flow.
+* Added: Cross-platform single-instance guard, desktop system tray integration, and remembered floating bar window position.
+* Added: Audio device pickers for microphone and speaker, plus cross-platform audio hot-plug and stream recovery.
+* Added: Interactive `computer.confirm` approval prompts in `--bar`, `--interactive`, and `--ui`.
+* ...see CHANGELOG.md for the rest.

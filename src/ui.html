@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>freefall</title>
+<link rel="icon" type="image/png" href="data:image/png;base64,@ICON@" />
+<style>
+  :root { color-scheme:dark; font:14px system-ui,sans-serif; color:#e9eef7; background:#12151b; }
+  body { max-width:1400px; margin:0 auto; padding:16px; }
+  canvas { border:1px solid #303945; max-width:100%; max-height:55vh; height:auto; display:block; margin:auto; }
+  canvas[hidden] { display:none; }
+  #topbar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+  #sessionBtn {
+    display:inline-flex; align-items:center; justify-content:center; gap:8px;
+    min-width:104px; border-radius:999px; background:#087e88;
+  }
+  #sessionBtn::before {
+    content:""; width:8px; height:8px; box-sizing:border-box;
+    border:1.5px solid currentColor; border-radius:50%;
+  }
+  #sessionBtn[data-state="connecting"] { background:#42240e; color:#ffc66b; }
+  #sessionBtn[data-state="connecting"]::before {
+    width:12px; height:12px; border-width:2px; border-right-color:transparent;
+    animation:spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { #sessionBtn::before { animation:none !important; } }
+  #sessionBtn[data-state="connected"] { background:#c32f36; }
+  #sessionBtn[data-state="connected"]::before { border-radius:1px; background:currentColor; }
+  #notice { margin:10px 0; color:#c3f5ff; overflow-wrap:anywhere; }
+  #notice:empty { display:none; }
+  #notice.warn { color:#fd6; }
+  #notice.error { color:#f99; }
+  #plannerPanel { margin:12px 0; padding:10px 12px; border-radius:8px; background:#172932; }
+  .planner-row { display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; }
+  #plannerExpand { color:#85dce8; background:transparent; padding:8px 4px; }
+  #plannerExpand::after { content:" ▾"; }
+  #plannerExpand[aria-expanded=false]::after { content:" ▸"; }
+  #plannerText { flex:1 1 230px; overflow-wrap:anywhere; }
+  #plannerActivity { display:grid; grid-template-columns:minmax(0,auto) minmax(0,1fr); gap:8px 16px; margin:8px 0; max-height:24vh; overflow:auto; overflow-wrap:anywhere; }
+  #plannerActivity dt { color:#85dce8; }
+  #plannerActivity dd { margin:0; white-space:pre-wrap; }
+  #plannerDetails .planner-row { border-top:1px solid #355460; padding-top:10px; }
+  #plannerModel { margin-left:auto; color:#aabfcc; overflow-wrap:anywhere; }
+  #plannerInterval { padding:5px; width:5em; background:#121e28; color:inherit; border:1px solid #537181; border-radius:5px; }
+  #plannerSettingError { color:#f99; }
+  @media (max-width:540px) {
+    #plannerActivity { grid-template-columns:minmax(0,1fr); gap:4px; }
+    #plannerActivity dd { margin-bottom:6px; }
+  }
+  #confirmBanner {
+    margin:10px 0; padding:12px 14px; border-radius:8px;
+    background:#34220a; border:1.5px solid #f2a33a;
+    display:flex; flex-direction:column; gap:6px;
+  }
+  #confirmBanner[hidden] { display:none; }
+  .confirm-label { font-size:11px; font-weight:bold; letter-spacing:0.06em; text-transform:uppercase; color:#f2a33a; }
+  #confirmTitle { font-size:15px; font-weight:bold; color:#fff; overflow-wrap:anywhere; }
+  #confirmDetail { font-size:13px; color:#d8dfeb; white-space:pre-wrap; overflow-wrap:anywhere; }
+  #confirmDetail:empty { display:none; }
+  .confirm-actions { display:flex; gap:8px; margin-top:4px; }
+  button.danger { background:#c32f36; }
+  #audioStats { font-size:12px; color:#aaa; }
+  #controls { margin:12px 0; display:flex; gap:8px; }
+  #promptInput { flex:1; min-width:0; padding:10px; background:#1c2430; color:#fff; border:1px solid #54637b; border-radius:5px; }
+  button { padding:9px 14px; background:#137460; font-weight:bold; color:#fff; border:none; cursor:pointer; border-radius:5px; }
+  button.secondary { background:#445; }
+  button:disabled { opacity:0.45; cursor:not-allowed; }
+  pre { background:#0a0e15; padding:10px; max-height:18vh; white-space:pre-wrap; overflow-wrap:anywhere; overflow:auto; font-size:12px; }
+  #reply { margin:10px 0; padding-left:12px; border-left:3px solid #5cd8ec; color:#c3f5ff; font-size:18px; white-space:pre-wrap; overflow-wrap:anywhere; max-height:25vh; overflow:auto; }
+  #reply:empty {display:none;}
+</style>
+</head>
+<body>
+<div id="topbar">
+  <img src="data:image/png;base64,@WORDMARK@" width="117" height="30" alt="Freefall" />
+  <span>@TARGET@</span>
+  <button id="sessionBtn" aria-live="polite">Connect</button>
+  <label><input type="checkbox" id="micEnabled"> Microphone</label>
+  <button id="muteMicBtn" class="secondary" disabled>Mute Mic</button>
+  <button id="clearAudioBtn" class="secondary" disabled>Interrupt Audio</button>
+  <button id="testOverlayBtn" class="secondary" @INK@>Test Overlay</button>
+  <button id="clearOverlayBtn" class="secondary" @INK@>Clear Overlay</button>
+  <button id="previewBtn" class="secondary" aria-controls="screen">Preview</button>
+  <button id="unmuteBtn" class="secondary" style="display:none;">Enable Audio</button>
+  <audio id="remoteAudio" controls autoplay style="height:28px;"></audio>
+  <span id="audioStats">idle</span>
+</div>
+<div id="notice" role="status"></div>
+<section id="plannerPanel" aria-label="Planner" hidden>
+  <div class="planner-row">
+    <button id="plannerExpand" aria-controls="plannerDetails" aria-expanded="true">Planner</button>
+    <span id="plannerText" role="status" aria-live="polite"></span>
+    <button id="plannerToggle" class="secondary">Pause</button>
+  </div>
+  <div id="plannerDetails">
+    <dl id="plannerActivity"></dl>
+    <div class="planner-row">
+      <label title="Enter 5–3600 seconds. Timing changes are saved and apply immediately.">Review every
+        <input id="plannerInterval" type="number" min="5" max="3600" step="1" required list="reviewPresets" aria-label="Seconds between planner reviews"> s
+      </label>
+      <datalist id="reviewPresets">
+        <option value="5"></option><option value="15"></option><option value="30"></option>
+        <option value="60">1 minute</option><option value="300">5 minutes</option>
+      </datalist>
+      <label title="Allow reviews as soon as 5 seconds after the previous one. Turn off for a fixed interval.">
+        <input id="plannerReports" type="checkbox"> Earlier on reports
+      </label>
+      <span id="plannerModel"></span>
+    </div>
+  </div>
+  <div id="plannerSettingError" role="alert"></div>
+</section>
+<div id="confirmBanner" role="alertdialog" aria-labelledby="confirmTitle" hidden>
+  <div class="confirm-label">Confirmation Required</div>
+  <div id="confirmTitle"></div>
+  <div id="confirmDetail"></div>
+  <div class="confirm-actions">
+    <button id="confirmAllowBtn">Allow</button>
+    <button id="confirmDenyBtn" class="danger">Deny</button>
+  </div>
+</div>
+<div id="reply" role="status" aria-live="polite"></div>
+<canvas id="screen" width="@WIDTH@" height="@HEIGHT@" @PREVIEW@></canvas>
+<div id="controls">
+  <input id="promptInput" aria-label="Message" placeholder="Tell Skydive what to do on screen…" autocomplete="off" />
+  <button id="sendBtn" disabled>Send</button>
+</div>
+<pre id="log"></pre>
+<script>
+'use strict';
+const USE_MIC = @MIC@;
+const AUTO_CONNECT = @AUTO@;
+const PLANNER = @PLANNER@;
+const el = id => document.getElementById(id);
+const canvas = el('screen'), ctx = canvas.getContext('2d');
+const audio = el('remoteAudio');
+el('micEnabled').checked = USE_MIC;
+const plannerHint = 'Give the planner a goal or correction…';
+if (PLANNER) el('promptInput').placeholder = plannerHint;
+let current = null, overlayRevision = 0;
+
+function status(text = '', tone = '') {
+  el('notice').textContent = text;
+  el('notice').className = tone;
+}
+
+function uiLog(line) {
+  const log = el('log');
+  log.append(document.createTextNode(line + '\n'));
+  log.scrollTop = log.scrollHeight;
+  console.log(line);
+  if (current && current.ws.readyState === WebSocket.OPEN) {
+    current.ws.send(JSON.stringify({kind:'log', message:line}));
+  } else {
+    fetch('/log', {method:'POST', headers:{'Content-Type':'application/json'},
+                   body:JSON.stringify({message:line}), keepalive:true}).catch(() => {});
+  }
+}
+
+function drawPlaceholder(text) {
+  ctx.fillStyle = '#14171f';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#8899aa';
+  ctx.font = 'bold 28px system-ui';
+  ctx.textAlign = 'center';
+  ctx.fillText(text, canvas.width/2, canvas.height/2);
+}
+
+function updateControls() {
+  const ready = current?.dc?.readyState === 'open' && current.ready;
+  const button = el('sessionBtn');
+  button.dataset.state = !current ? 'idle' : ready ? 'connected' : 'connecting';
+  button.textContent = !current ? 'Connect' : ready ? 'Stop' : 'Cancel';
+  button.title = !current ? 'Start a Skydive session' : ready ? 'Stop sharing and end the session' : 'Cancel the connection';
+  el('micEnabled').disabled = !!current;
+  el('muteMicBtn').disabled = !ready || !current.mic;
+  el('muteMicBtn').textContent = current?.mic?.enabled === false ? 'Unmute Mic' : 'Mute Mic';
+  el('clearAudioBtn').disabled = !ready;
+  el('sendBtn').disabled = !ready;
+}
+
+function showConfirm(s, msg) {
+  if (!s || current !== s || !msg?.command_id) return;
+  s.pendingConfirm = msg.command_id;
+  el('confirmTitle').textContent = msg.title || 'Action confirmation requested';
+  el('confirmDetail').textContent = msg.detail || '';
+  el('confirmBanner').hidden = false;
+  uiLog('[CONFIRM] ' + el('confirmTitle').textContent);
+}
+
+function clearConfirm(s, commandId = null) {
+  if (s && commandId && s.pendingConfirm && s.pendingConfirm !== commandId) return;
+  if (s) s.pendingConfirm = null;
+  el('confirmBanner').hidden = true;
+  el('confirmTitle').textContent = '';
+  el('confirmDetail').textContent = '';
+}
+
+function respondConfirm(approved) {
+  if (!current || !current.pendingConfirm || current.ws.readyState !== WebSocket.OPEN) return;
+  const command_id = current.pendingConfirm;
+  current.ws.send(JSON.stringify({kind:'confirm_response', command_id, approved}));
+  clearConfirm(current, command_id);
+  uiLog(approved ? '[CONFIRM] Allowed' : '[CONFIRM] Denied');
+}
+
+function closeSession(s, reason, tone = '') {
+  if (!s || current !== s) return;
+  current = null;
+  clearConfirm(s);
+  el('plannerPanel').hidden = true;
+  el('plannerText').textContent = '';
+  el('plannerActivity').replaceChildren();
+  el('plannerModel').textContent = '';
+  el('plannerDetails').hidden = false;
+  el('plannerExpand').setAttribute('aria-expanded', 'true');
+  el('plannerSettingError').textContent = '';
+  if (PLANNER) el('promptInput').placeholder = plannerHint;
+  s.abort.abort();
+  for (const timer of s.timers) clearInterval(timer);
+  for (const track of s.tracks) track.stop();
+  s.context?.close().catch(() => {});
+  s.dc?.close();
+  s.pc?.close();
+  s.ws.close();
+  audio.srcObject = null;
+  el('unmuteBtn').style.display = 'none';
+  el('audioStats').textContent = 'idle';
+  updateControls();
+  status(reason === 'Disconnected' ? '' : reason, tone);
+  drawPlaceholder(reason);
+}
+
+function send(s, event) {
+  if (!s || !s.ready || current !== s || s.dc?.readyState !== 'open') return false;
+  const value = {event_id:'evt_' + crypto.randomUUID(), ...event};
+  s.dc.send(JSON.stringify(value));
+  s.ws.send(JSON.stringify({kind:'sent', event:value}));
+  return true;
+}
+
+function displayText(text) {
+  if (!text) return;
+  const reply = el('reply');
+  const lines = reply.textContent ? reply.textContent.split('\n') : [];
+  if (lines.at(-1) !== text) lines.push(text);
+  reply.textContent = lines.slice(-12).join('\n');
+  reply.scrollTop = reply.scrollHeight;
+  uiLog('[SKYDIVE TEXT] ' + text);
+}
+
+function receive(s, data) {
+  if (s !== current || s.ws.readyState !== WebSocket.OPEN) return;
+  s.lastEvent = Date.now();
+  const event = JSON.parse(data);
+  s.ws.send(JSON.stringify({kind:'dc_recv', raw:data}));
+  if (event.type === 'telemetry.frame') return;
+  if (event.type === 'session.created') {
+    s.ready = true;
+    clearTimeout(s.deadline);
+    status();
+    updateControls();
+  } else if (event.type === 'computer.commands') {
+    for (const update of event.updates) {
+      const c = update.command;
+      if (update.op !== 'ready' || !c || c.type === 'computer.text' || c.type === 'computer.confirm' || c.type === 'computer.confirm.cancel') continue;
+      if (c.type.endsWith('.clear')) el('reply').textContent = '';
+      displayText(c.text || c.label || c.label_text || c.title);
+    }
+  } else if (event.type === 'annotations.clear') {
+    el('reply').textContent = '';
+  } else if (event.type === 'computer.label.updated') {
+    displayText(event.title || event.label || event.text);
+  } else if (event.type === 'computer.safety.started') {
+    status('Safety check…', 'warn');
+  } else if (event.type === 'computer.safety.finished') {
+    status(event.outcome, event.outcome === 'blocked' ? 'error' : '');
+  } else if (event.type === 'error') {
+    status(event.error?.message || 'Service error', 'error');
+  } else if (event.type === 'session.closed') {
+    closeSession(s, 'Session closed', 'warn');
+  }
+  uiLog('[SKYDIVE] ' + event.type + ' ' + data.slice(0, 400));
+}
+
+async function audioInput(s) {
+  if (el('micEnabled').checked && navigator.mediaDevices?.getUserMedia) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio:{sampleRate:48000, echoCancellation:true, noiseSuppression:true}
+      });
+      if (s !== current) {
+        stream.getTracks().forEach(t => t.stop());
+        return;
+      }
+      s.mic = stream.getAudioTracks()[0];
+      uiLog('[AUDIO] Microphone enabled');
+      return s.mic;
+    } catch (error) {
+      if (s !== current) return;
+      uiLog('[AUDIO] Microphone unavailable, continuing with text. ' + error.message);
+    }
+  }
+  s.context = new AudioContext({sampleRate:48000});
+  const output = s.context.createMediaStreamDestination();
+  const source = s.context.createConstantSource();
+  source.offset.value = 0;
+  source.connect(output);
+  source.start();
+  return output.stream.getAudioTracks()[0];
+}
+
+async function play(s) {
+  try {
+    await audio.play();
+    if (s === current) el('unmuteBtn').style.display = 'none';
+  } catch (error) {
+    if (s !== current) return;
+    el('unmuteBtn').style.display = 'inline-block';
+    uiLog('[AUDIO] Click Enable Audio to allow playback');
+  }
+}
+
+async function stats(s) {
+  if (current !== s) return;
+  const report = await s.pc.getStats();
+  if (current !== s) return;
+  let rx = 0, energy = 0, tx = 0, frames = 0, micEnergy = 0;
+  report.forEach(r => {
+    if (r.type === 'media-source' && r.kind === 'audio') {
+      micEnergy += r.totalAudioEnergy || 0;
+    } else if (r.type === 'inbound-rtp' && r.kind === 'audio') {
+      rx += r.packetsReceived || 0;
+      energy += r.totalAudioEnergy || 0;
+    } else if (r.type === 'outbound-rtp' && r.kind === 'audio') {
+      tx += r.packetsSent || 0;
+    } else if (r.type === 'outbound-rtp' && r.kind === 'video') {
+      frames += r.framesSent || 0;
+    }
+  });
+  s.micEnergy = micEnergy;
+  const input = s.mic ? ' (mic energy ' + micEnergy.toFixed(3) + ')' : '';
+  const summary = 'audio tx: ' + tx + input + ' | skydive rx: ' + rx + ' (e=' + energy.toFixed(3) +
+    ') | vid tx: ' + frames + ' | last event: ' + Math.round((Date.now()-s.lastEvent)/1000) + 's';
+  el('audioStats').textContent = summary;
+  if (s.statsTick++ % 5 === 0) uiLog('[STATS] ' + summary);
+}
+
+function showPlannerActivity(s, activity) {
+  const rows = el('plannerActivity');
+  rows.replaceChildren();
+  function row(label, text) {
+    const name = document.createElement('dt'), value = document.createElement('dd');
+    name.textContent = label;
+    value.textContent = text;
+    rows.append(name, value);
+  }
+  function dispatch(label, message) {
+    row(label + (message.accepted ? ' · received' : ' · awaiting receipt'), message.text);
+  }
+  if (activity) {
+    row('Goal', activity.goal);
+    if (activity.latest_update) row('Latest input', activity.latest_update);
+    if (activity.directive) dispatch('Directive #' + activity.directive_number, activity.directive);
+    if (activity.message) dispatch('Message', activity.message);
+    for (const report of activity.reports) row('Skydive · #' + report.directive_number, report.text);
+  }
+  if (activity?.directive) {
+    const latest = activity.message || activity.directive;
+    s.plannerSummary = (activity.message ? 'Message' : 'Directive #' + activity.directive_number)
+      + (latest.accepted ? ' received' : ' awaiting receipt');
+    s.plannerText = latest.text;
+  } else {
+    s.plannerSummary = '';
+  }
+  showPlannerHeader(s);
+}
+
+function showPlannerHeader(s) {
+  el('plannerText').textContent = s.plannerSummary && !el('plannerDetails').hidden
+    ? s.plannerSummary : s.plannerText;
+}
+
+function showReviewTiming(s, timing) {
+  if (timing.interval_seconds != null && s.plannerInterval !== timing.interval_seconds) {
+    s.plannerInterval = timing.interval_seconds;
+    el('plannerInterval').value = s.plannerInterval;
+  }
+  if (timing.review_on_report != null) {
+    s.plannerReports = timing.review_on_report;
+    el('plannerReports').checked = s.plannerReports;
+  }
+}
+
+async function connect(s) {
+  const ws = s.ws;
+  ws.binaryType = 'arraybuffer';
+  ws.onclose = e => closeSession(s, e.reason || 'Disconnected', e.code === 1011 ? 'error' : '');
+  await new Promise((resolve, reject) => {
+    ws.onopen = resolve;
+    ws.onerror = () => reject(new Error('Could not reach freefall'));
+  });
+  if (s !== current) return;
+  let serial = 0, displayed = 0, markReady;
+  const firstFrame = new Promise(resolve => {
+    markReady = resolve;
+    s.abort.signal.addEventListener('abort', resolve, {once:true});
+  });
+  ws.onmessage = async ev => {
+    if (s !== current) return;
+    if (ev.data instanceof ArrayBuffer) {
+      const frame = ++serial;
+      const bitmap = await createImageBitmap(new Blob([ev.data], {type:'image/jpeg'}));
+      if (s === current && frame > displayed) {
+        ctx.drawImage(bitmap, 0, 0);
+        displayed = frame;
+        markReady();
+      }
+      bitmap.close();
+      return;
+    }
+    const msg = JSON.parse(ev.data);
+    if (msg.kind === 'dc_send' && s.dc?.readyState === 'open') {
+      s.dc.send(JSON.stringify(msg.event));
+    } else if (msg.kind === 'confirm_request') {
+      showConfirm(s, msg);
+    } else if (msg.kind === 'confirm_clear') {
+      clearConfirm(s, msg.command_id || null);
+    } else if (msg.kind === 'failed') {
+      status(msg.message, 'error');
+      uiLog('[COMMAND FAILED] ' + msg.message);
+    } else if (msg.kind === 'planner' && msg.status) {
+      s.plannerPaused = msg.status.paused;
+      showReviewTiming(s, msg.status);
+      el('plannerPanel').hidden = false;
+      el('plannerModel').textContent = msg.status.model;
+      s.plannerText = msg.status.text;
+      showPlannerActivity(s, msg.status.activity);
+      el('plannerToggle').textContent = s.plannerPaused ? 'Resume' : 'Pause';
+      el('promptInput').placeholder = msg.status.awaiting_reply ? 'Answer the planner…' : plannerHint;
+      uiLog('[PLANNER] ' + msg.status.text);
+    } else if (msg.kind === 'planner_activity') {
+      showPlannerActivity(s, msg.activity);
+    } else if (msg.kind === 'planner_setting') {
+      showReviewTiming(s, msg.change);
+    } else if (msg.kind === 'planner_setting_error') {
+      el('plannerInterval').value = s.plannerInterval;
+      el('plannerReports').checked = s.plannerReports;
+      el('plannerSettingError').textContent = 'Timing unchanged. ' + msg.message;
+    } else if (msg.kind === 'log' && msg.message) {
+      uiLog(msg.message);
+    }
+  };
+  const mic = await audioInput(s);
+  if (s !== current) {
+    mic?.stop();
+    return;
+  }
+  s.tracks.push(mic);
+  await firstFrame;
+  if (s !== current) return;
+  const video = canvas.captureStream(15).getVideoTracks()[0];
+  s.tracks.push(video);
+  const pc = s.pc = new RTCPeerConnection();
+  pc.addTransceiver(mic, {direction:'sendrecv'});
+  const tx = pc.addTransceiver(video, {direction:'sendonly'});
+  const codecs = RTCRtpSender.getCapabilities('video').codecs.filter(c =>
+    ['video/h264', 'video/rtx'].includes(c.mimeType.toLowerCase()));
+  if (!codecs.some(c => c.mimeType.toLowerCase() === 'video/h264')) throw new Error('H.264 unavailable');
+  tx.setCodecPreferences(codecs);
+  const dc = s.dc = pc.createDataChannel('', {negotiated: true, id: 0, ordered: true});
+  dc.onopen = () => {
+    if (s !== current) return;
+    s.lastEvent = Date.now();
+    updateControls();
+    uiLog('[DC] OPEN');
+    ws.send(JSON.stringify({kind:'dc_open'}));
+  };
+  dc.onmessage = e => receive(s, e.data);
+  dc.onclose = () => {
+    if (s !== current) return;
+    uiLog('[DC] CLOSED');
+    closeSession(s, 'Channel closed', 'warn');
+  };
+  pc.ontrack = e => {
+    if (s !== current || e.track.kind !== 'audio') return;
+    s.tracks.push(e.track);
+    audio.srcObject = new MediaStream([e.track]);
+    play(s);
+  };
+  pc.onconnectionstatechange = () => {
+    if (s !== current) return;
+    const state = pc.connectionState;
+    uiLog('[PC] state=' + state);
+    if (state === 'failed' || state === 'closed') closeSession(s, 'Connection ' + state, 'error');
+    if (state === 'disconnected') {
+      status('Reconnecting…', 'warn');
+      s.timers.push(setTimeout(() => {
+        if (pc.connectionState === 'disconnected') closeSession(s, 'Connection lost', 'error');
+      }, 4000));
+    }
+    if (state === 'connected' && s.ready) status();
+  };
+  s.timers.push(setInterval(() => stats(s).catch(() => {}), 1000));
+  await pc.setLocalDescription(await pc.createOffer());
+  if (s !== current) return;
+  if (pc.iceGatheringState !== 'complete') {
+    await new Promise(resolve => {
+      pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') resolve(); };
+      s.abort.signal.addEventListener('abort', resolve, {once:true});
+      s.timers.push(setTimeout(resolve, 4000));
+    });
+  }
+  if (s !== current) return;
+  const response = await fetch('/offer', {
+    method:'POST', signal:s.abort.signal, headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({id:s.id, sdp:pc.localDescription.sdp})
+  });
+  if (!response.ok) throw new Error('Offer failed (HTTP ' + response.status + ')');
+  const answer = await response.json();
+  if (s !== current) return;
+  await pc.setRemoteDescription({type:'answer', sdp:answer.transport.sdp});
+}
+
+function start() {
+  if (current) return;
+  ++overlayRevision;
+  const id = crypto.randomUUID();
+  const s = current = {
+    id, ws:new WebSocket('ws://' + location.host + '/ws?id=' + id), abort:new AbortController(),
+    tracks:[], timers:[], lastEvent:Date.now(), statsTick:0
+  };
+  s.deadline = setTimeout(() => closeSession(s, 'Connection timed out', 'error'), 30000);
+  s.timers.push(s.deadline);
+  el('reply').textContent = '';
+  status();
+  updateControls();
+  connect(s).catch(error => {
+    if (s !== current) return;
+    uiLog('[FATAL] ' + error.message);
+    closeSession(s, error.message, 'error');
+  });
+}
+
+function submitToPlanner(text) {
+  if (!current?.ready || current.dc?.readyState !== 'open' || current.ws.readyState !== WebSocket.OPEN) return false;
+  current.ws.send(JSON.stringify({kind:'submit_text', text}));
+  return true;
+}
+
+el('plannerToggle').onclick = () => submitToPlanner(current?.plannerPaused ? '/planner resume' : '/planner pause');
+el('plannerExpand').onclick = () => {
+  const details = el('plannerDetails');
+  details.hidden = !details.hidden;
+  el('plannerExpand').setAttribute('aria-expanded', String(!details.hidden));
+  if (current) showPlannerHeader(current);
+};
+
+function savePlannerSetting(change) {
+  if (!current?.ready || current.ws.readyState !== WebSocket.OPEN) return;
+  el('plannerSettingError').textContent = '';
+  current.ws.send(JSON.stringify({kind:'planner_setting', change}));
+}
+
+el('plannerInterval').onchange = event => {
+  const field = event.target;
+  if (!field.reportValidity()) {
+    el('plannerSettingError').textContent = 'Enter a whole number from 5 to 3600 seconds.';
+    field.value = current?.plannerInterval ?? '';
+    return;
+  }
+  savePlannerSetting({interval_seconds:field.valueAsNumber});
+};
+el('plannerReports').onchange = event => savePlannerSetting({review_on_report:event.target.checked});
+
+function sendPrompt() {
+  const text = el('promptInput').value.trim();
+  if (!text) return;
+  if (PLANNER) {
+    if (!submitToPlanner(text)) return;
+  } else if (!send(current, {type:'input.text.append', text, source:'typed', submission_id:crypto.randomUUID()})) return;
+  uiLog('[USER SEND] ' + text);
+  el('promptInput').value = '';
+}
+
+async function overlay(action) {
+  const revision = ++overlayRevision;
+  try {
+    const response = await fetch('/overlay/' + action, {method:'POST'});
+    if (response.headers.get('Content-Type') === 'image/jpeg') {
+      const bitmap = await createImageBitmap(await response.blob());
+      if (!current && revision === overlayRevision) ctx.drawImage(bitmap, 0, 0);
+      bitmap.close();
+    } else {
+      const result = await response.json();
+      if (!result.ok) throw new Error(result.reason);
+    }
+    if (revision !== overlayRevision) return;
+    if (action === 'clear') el('reply').textContent = '';
+    uiLog('[OVERLAY] ' + action + ' succeeded');
+  } catch (error) {
+    if (revision !== overlayRevision) return;
+    status(error.message, 'error');
+    uiLog('[OVERLAY] ' + error.message);
+  }
+}
+
+el('sessionBtn').onclick = event => {
+  if (!current && event.detail > 1) return;
+  if (!current) return start();
+  closeSession(current, 'Disconnected');
+  uiLog('[USER] Disconnected');
+};
+el('sendBtn').onclick = sendPrompt;
+el('promptInput').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) sendPrompt(); };
+el('unmuteBtn').onclick = () => play(current);
+el('muteMicBtn').onclick = () => {
+  if (!current?.mic) return;
+  current.mic.enabled = !current.mic.enabled;
+  uiLog(current.mic.enabled ? '[AUDIO] Mic unmuted' : '[AUDIO] Mic muted');
+  updateControls();
+};
+el('clearAudioBtn').onclick = () => send(current, {type:'audio_clear'});
+el('confirmAllowBtn').onclick = () => respondConfirm(true);
+el('confirmDenyBtn').onclick = () => respondConfirm(false);
+el('testOverlayBtn').onclick = () => overlay('test');
+el('clearOverlayBtn').onclick = () => overlay('clear');
+function updatePreview() {
+  el('previewBtn').textContent = canvas.hidden ? 'Show Preview' : 'Hide Preview';
+  el('previewBtn').setAttribute('aria-expanded', String(!canvas.hidden));
+}
+el('previewBtn').onclick = () => {
+  canvas.hidden = !canvas.hidden;
+  updatePreview();
+};
+updatePreview();
+window.addEventListener('pagehide', () => closeSession(current, 'Disconnected'));
+window.addEventListener('error', e => uiLog('[JS ERR] ' + e.message));
+window.addEventListener('unhandledrejection', e => uiLog('[JS REJECT] ' + e.reason));
+updateControls();
+drawPlaceholder('Disconnected');
+if (AUTO_CONNECT) start();
+</script>
+</body>
+</html>

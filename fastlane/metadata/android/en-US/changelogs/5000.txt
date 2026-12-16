@@ -1,0 +1,3 @@
+* Added: Parent-directed planner: typed goals route through a tool-using planner that issues acknowledged directives to Skydive, collects progress reports, and holds the operator during corrections and human decisions.
+* Added: Dedicated planner session pane, text input by default in planner sessions, and live review-timing changes from the bar, Chrome, or the terminal.
+* ...see CHANGELOG.md for the rest.
