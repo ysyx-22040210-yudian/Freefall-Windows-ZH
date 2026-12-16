@@ -1,2 +1,4 @@
 *.patch text eol=lf
 *.sh text eol=lf
+*.zip binary
+/dist/SHA256SUMS-logcap.txt text eol=lf

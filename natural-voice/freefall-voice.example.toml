@@ -1,0 +1,11 @@
+# 朗读由本机进程处理。Speak labels 关闭，避免同时播放系统声音。
+auto_connect = false
+mic = true
+system_audio = false
+wake_word = false
+monitors = "primary"
+close_to_tray = false
+overlay = true
+speak_labels = false
+play_audio = false
+context = "默认用简短、自然的简体中文回答，用一个 text1 屏幕文字标签显示答案，便于本机朗读。优先使用短句和自然的停顿。用户明确要求其他语言或安静操作时，遵从用户要求。不要将回答键入应用程序。"

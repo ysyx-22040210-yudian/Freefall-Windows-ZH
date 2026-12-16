@@ -2,7 +2,6 @@
 //! Drives Freefall's native Rust WebRTC pipeline and desktop click-through overlay
 //! directly, without requiring Chrome.
 use std::{
-    collections::VecDeque,
     io::Write,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -48,6 +47,8 @@ use crate::{
 };
 
 mod planner;
+mod session_log;
+pub use session_log::SessionLog;
 #[cfg(target_os = "linux")]
 mod x11;
 
@@ -1248,7 +1249,7 @@ pub struct BarState {
     pub audio_devices: AudioDeviceList,
     pub audio_devices_loading: bool,
     pub expanded: bool,
-    pub logs: VecDeque<LogEntry>,
+    pub logs: SessionLog,
     pub log_copy_feedback: Option<(LogCopyFeedback, Instant)>,
     pub double_escape: DoubleEscape,
 }
@@ -1312,7 +1313,7 @@ impl BarState {
             audio_devices: AudioDeviceList::default(),
             audio_devices_loading: false,
             expanded: false,
-            logs: VecDeque::new(),
+            logs: SessionLog::default(),
             log_copy_feedback: None,
             double_escape: DoubleEscape::new(),
         }
@@ -1508,10 +1509,10 @@ impl BarState {
     }
 
     pub fn push_log(&mut self, kind: LogKind, text: impl Into<String>) {
-        self.logs.push_back(LogEntry {
-            kind,
-            text: text.into(),
-        });
+        if self.logs.push(kind, text.into()) {
+            // Entry indices change when we evict from the front.
+            self.log_copy_feedback = None;
+        }
     }
 
     pub fn clear_logs(&mut self) {
@@ -4614,7 +4615,20 @@ impl BarApp {
 
                 // Log drawer header bar
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Session log").size(11.5).color(p.muted));
+                    ui.label(
+                        RichText::new(format!(
+                            "Session log   {}/{}   ·   {:.1} / {} kB",
+                            self.state.logs.len(),
+                            SessionLog::MAX_ENTRIES,
+                            self.state.logs.storage_bytes() as f64 / 1000.0,
+                            SessionLog::MAX_BYTES / 1000,
+                        ))
+                        .size(11.5)
+                        .color(p.muted),
+                    )
+                    .on_hover_text(
+                        "Includes queue storage. Oldest entries are removed automatically.",
+                    );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         let clear_tint = if has_logs {
@@ -9163,6 +9177,23 @@ mod tests {
         // Refresh is allowed once the previous run finishes.
         assert_eq!(state.request_diagnostics(), Some(BarAction::RunDiagnostics));
         assert!(state.diagnostics.running);
+    }
+
+    #[test]
+    fn session_log_eviction_clears_stale_copy_feedback_and_preserves_the_live_reply() {
+        let mut state = BarState::new(Options::parse_from(["freefall", "--bar"]));
+        state.push_log(LogKind::Status, "ready");
+        state.copy_log_entry(0, Instant::now()).unwrap();
+        let reply = "请查看这个窗口。".repeat(100_000);
+        state.apply_event(SessionEvent::Reply(reply.clone()));
+        assert_eq!(state.status_line, reply);
+        assert_eq!(state.log_copy_feedback, None);
+        assert_eq!(state.logs.len(), 1);
+        assert!(state.logs[0].text.ends_with("[truncated]"));
+        assert!(state.format_logs_for_copy().len() <= SessionLog::MAX_BYTES);
+        state.clear_logs();
+        state.apply_event(SessionEvent::Log("next".into()));
+        assert_eq!(state.format_logs_for_copy(), "[Status] next");
     }
 
     #[test]

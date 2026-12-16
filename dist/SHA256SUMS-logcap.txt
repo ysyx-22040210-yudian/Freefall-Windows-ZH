@@ -1,0 +1,2 @@
+b76392e266faf8c2bb618d7ca2cfd91ed2ee599ca700c0d0acf72867e83d2cae  freefall-v0.7.0-logcap-windows-x86_64.zip
+4ed5bd786f14ec0735db51be12de210f671bcd87441d484b785ef05542df9daa  freefall-v0.7.0-logcap.patch
